@@ -11,6 +11,7 @@ import type {
   ChecklistItem,
 } from "@/types";
 import { uid } from "@/lib/utils";
+import { POMODORO_SECONDS, nextMode, type TimerMode } from "@/lib/pomodoro";
 
 interface Actions {
   addOrder: (input: Omit<Order, "id" | "createdAt" | "updatedAt" | "actualSeconds">) => string;
@@ -22,8 +23,10 @@ interface Actions {
 
   // Pomodoro
   startTimer: (orderId: string) => void;
-  stopTimer: (orderId: string) => void;
+  pauseTimer: (orderId: string) => void;
   resetTimer: (orderId: string) => void;
+  completePomodoro: (orderId: string) => void;
+  skipBlock: (orderId: string) => void;
 
   addTag: (name: string, color: string) => Tag;
   updateTag: (id: string, patch: Partial<Tag>) => void;
@@ -96,6 +99,8 @@ function normalizeOrder(o: Partial<Order>): Order {
     updatedAt: o.updatedAt ?? new Date().toISOString(),
     actualSeconds: o.actualSeconds ?? 0,
     timerStartedAt: o.timerStartedAt,
+    timerMode: (o.timerMode as TimerMode) ?? "focus",
+    pomodorosCompleted: o.pomodorosCompleted ?? 0,
   };
 }
 
@@ -189,25 +194,72 @@ export const useAppStore = create<AppState & Actions>()(
 
       startTimer: (orderId) => {
         const now = new Date().toISOString();
+        // Pause timers on other orders so only one runs at a time
         set((s) => ({
-          orders: s.orders.map((o) =>
-            o.id === orderId && !o.timerStartedAt
-              ? { ...o, timerStartedAt: now, updatedAt: now }
-              : o
-          ),
+          orders: s.orders.map((o) => {
+            if (o.id === orderId) {
+              return o.timerStartedAt ? o : { ...o, timerStartedAt: now, updatedAt: now };
+            }
+            if (o.timerStartedAt) {
+              const started = new Date(o.timerStartedAt).getTime();
+              const elapsed = Math.max(0, Math.floor((Date.now() - started) / 1000));
+              const credit = o.timerMode === "focus" ? elapsed : 0;
+              return {
+                ...o,
+                actualSeconds: o.actualSeconds + credit,
+                timerStartedAt: undefined,
+                updatedAt: now,
+              };
+            }
+            return o;
+          }),
         }));
       },
 
-      stopTimer: (orderId) => {
+      pauseTimer: (orderId) => {
         set((s) => ({
           orders: s.orders.map((o) => {
             if (o.id !== orderId || !o.timerStartedAt) return o;
             const started = new Date(o.timerStartedAt).getTime();
-            const now = Date.now();
-            const elapsed = Math.max(0, Math.floor((now - started) / 1000));
+            const elapsed = Math.max(0, Math.floor((Date.now() - started) / 1000));
+            // Only credit focus time toward actualSeconds; break time is free
+            const credit = o.timerMode === "focus" ? elapsed : 0;
             return {
               ...o,
-              actualSeconds: o.actualSeconds + elapsed,
+              actualSeconds: o.actualSeconds + credit,
+              timerStartedAt: undefined,
+              updatedAt: new Date().toISOString(),
+            };
+          }),
+        }));
+      },
+
+      completePomodoro: (orderId) => {
+        set((s) => ({
+          orders: s.orders.map((o) => {
+            if (o.id !== orderId) return o;
+            const isFocus = o.timerMode === "focus";
+            const nextCompleted = isFocus ? o.pomodorosCompleted + 1 : o.pomodorosCompleted;
+            const credit = isFocus ? POMODORO_SECONDS.focus : 0;
+            return {
+              ...o,
+              actualSeconds: o.actualSeconds + credit,
+              pomodorosCompleted: nextCompleted,
+              timerMode: nextMode(o.timerMode, nextCompleted),
+              timerStartedAt: undefined,
+              updatedAt: new Date().toISOString(),
+            };
+          }),
+        }));
+      },
+
+      skipBlock: (orderId) => {
+        set((s) => ({
+          orders: s.orders.map((o) => {
+            if (o.id !== orderId) return o;
+            return {
+              ...o,
+              timerMode: nextMode(o.timerMode, o.pomodorosCompleted),
               timerStartedAt: undefined,
               updatedAt: new Date().toISOString(),
             };
@@ -223,6 +275,8 @@ export const useAppStore = create<AppState & Actions>()(
                   ...o,
                   actualSeconds: 0,
                   timerStartedAt: undefined,
+                  timerMode: "focus",
+                  pomodorosCompleted: 0,
                   updatedAt: new Date().toISOString(),
                 }
               : o
@@ -317,10 +371,10 @@ export const useAppStore = create<AppState & Actions>()(
     }),
     {
       name: "freelance-calc:v1",
-      version: 2,
+      version: 3,
       migrate: (persisted, version) => {
         const p = persisted as Partial<AppState>;
-        if (version < 2 && p) {
+        if (version < 3 && p) {
           return {
             orders: (p.orders ?? []).map(normalizeOrder),
             tags: p.tags ?? DEFAULT_TAGS,

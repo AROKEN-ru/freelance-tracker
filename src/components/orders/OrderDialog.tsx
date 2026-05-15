@@ -76,6 +76,8 @@ const EMPTY_ORDER: Omit<Order, "id" | "createdAt" | "updatedAt"> = {
   completedAt: undefined,
   actualSeconds: 0,
   timerStartedAt: undefined,
+  timerMode: "focus",
+  pomodorosCompleted: 0,
 };
 
 export function OrderDialog({ open, onOpenChange, order }: Props) {

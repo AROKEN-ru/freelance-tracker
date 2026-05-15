@@ -42,22 +42,27 @@ export function buildDemoData(state: AppState): DemoSeed {
 
   const now = new Date().toISOString();
 
-  const make = (o: Partial<Order>): Order => ({
-    id: uid(),
-    title: "",
-    client: "",
-    description: "",
-    checklist: [],
-    pricingMode: "hourly",
-    priority: "normal",
-    typeId: Y.revision,
-    tagIds: [],
-    status: "planned",
-    actualSeconds: 0,
-    createdAt: now,
-    updatedAt: now,
-    ...o,
-  });
+  const make = (o: Partial<Order>): Order => {
+    const actualSeconds = o.actualSeconds ?? 0;
+    return {
+      id: uid(),
+      title: "",
+      client: "",
+      description: "",
+      checklist: [],
+      pricingMode: "hourly",
+      priority: "normal",
+      typeId: Y.revision,
+      tagIds: [],
+      status: "planned",
+      actualSeconds,
+      timerMode: "focus",
+      pomodorosCompleted: Math.floor(actualSeconds / (25 * 60)),
+      createdAt: now,
+      updatedAt: now,
+      ...o,
+    };
+  };
 
   const orders: Order[] = [
     // PAID — оплачено в этом месяце (засчитывается в цель)

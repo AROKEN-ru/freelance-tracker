@@ -50,6 +50,8 @@ export interface Order {
   // Pomodoro / time tracking
   actualSeconds: number;
   timerStartedAt?: string;
+  timerMode: "focus" | "short_break" | "long_break";
+  pomodorosCompleted: number;
 }
 
 export interface Settings {

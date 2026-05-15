@@ -156,12 +156,19 @@ export function OrderCard({ order, onEdit, compact }: Props) {
               план {order.hours} ч
             </span>
           ) : null}
+          {order.actualSeconds > 0 && (
+            <span className="inline-flex items-center gap-1">
+              <Clock className="size-3.5" />
+              факт {(order.actualSeconds / 3600).toFixed(1)} ч
+            </span>
+          )}
         </div>
         <div className="flex items-center gap-1">
           <PomodoroTimer
             orderId={order.id}
-            actualSeconds={order.actualSeconds}
+            timerMode={order.timerMode}
             timerStartedAt={order.timerStartedAt}
+            pomodorosCompleted={order.pomodorosCompleted}
             compact={compact}
           />
           <DropdownMenu>
