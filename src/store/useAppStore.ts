@@ -37,6 +37,7 @@ interface Actions {
   updateSettings: (patch: Partial<Settings>) => void;
   resetAll: () => void;
   importState: (state: AppState) => void;
+  loadDemo: () => void;
 }
 
 const DEFAULT_TAGS: Tag[] = [
@@ -287,6 +288,18 @@ export const useAppStore = create<AppState & Actions>()(
           tags: DEFAULT_TAGS,
           orderTypes: DEFAULT_TYPES,
           settings: DEFAULT_SETTINGS,
+        });
+      },
+
+      loadDemo: () => {
+        const current = get();
+        // Lazy import to avoid circular deps at module init
+        import("@/lib/demoData").then(({ buildDemoData }) => {
+          const { orders, settingsPatch } = buildDemoData(current);
+          set((s) => ({
+            orders,
+            settings: { ...s.settings, ...settingsPatch },
+          }));
         });
       },
 

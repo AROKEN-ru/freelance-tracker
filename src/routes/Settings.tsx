@@ -6,6 +6,7 @@ import {
   Upload,
   AlertTriangle,
   ListChecks,
+  Sparkles,
 } from "lucide-react";
 import {
   Card,
@@ -65,6 +66,7 @@ export function SettingsPage() {
   const setTypeChecklist = useAppStore((s) => s.setTypeChecklist);
   const resetAll = useAppStore((s) => s.resetAll);
   const importState = useAppStore((s) => s.importState);
+  const loadDemo = useAppStore((s) => s.loadDemo);
 
   const [newTag, setNewTag] = useState("");
   const [newTagColor, setNewTagColor] = useState(COLOR_PRESETS[0]);
@@ -380,6 +382,19 @@ export function SettingsPage() {
           </Button>
           <Button variant="outline" onClick={() => fileInput.current?.click()}>
             <Upload className="size-4" /> Импорт JSON
+          </Button>
+          <Button
+            variant="outline"
+            onClick={() => {
+              if (
+                confirm(
+                  "Загрузить 15 демо-заказов и установить цель 250 000 ₽ / месяц? Текущие заказы будут заменены."
+                )
+              )
+                loadDemo();
+            }}
+          >
+            <Sparkles className="size-4" /> Загрузить демо
           </Button>
           <input
             ref={fileInput}
