@@ -8,24 +8,31 @@ import type {
   Settings,
   Status,
   Priority,
+  ChecklistItem,
 } from "@/types";
 import { uid } from "@/lib/utils";
 
 interface Actions {
-  addOrder: (input: Omit<Order, "id" | "createdAt" | "updatedAt">) => string;
+  addOrder: (input: Omit<Order, "id" | "createdAt" | "updatedAt" | "actualSeconds">) => string;
   updateOrder: (id: string, patch: Partial<Order>) => void;
   removeOrder: (id: string) => void;
   duplicateOrder: (id: string) => void;
   setOrderStatus: (id: string, status: Status) => void;
   toggleChecklistItem: (orderId: string, itemId: string) => void;
 
+  // Pomodoro
+  startTimer: (orderId: string) => void;
+  stopTimer: (orderId: string) => void;
+  resetTimer: (orderId: string) => void;
+
   addTag: (name: string, color: string) => Tag;
   updateTag: (id: string, patch: Partial<Tag>) => void;
   removeTag: (id: string) => void;
 
   addOrderType: (label: string) => OrderType;
-  updateOrderType: (id: string, label: string) => void;
+  updateOrderType: (id: string, patch: Partial<OrderType>) => void;
   removeOrderType: (id: string) => void;
+  setTypeChecklist: (typeId: string, items: ChecklistItem[]) => void;
 
   updateSettings: (patch: Partial<Settings>) => void;
   resetAll: () => void;
@@ -44,15 +51,19 @@ const DEFAULT_TAGS: Tag[] = [
 ];
 
 const DEFAULT_TYPES: OrderType[] = [
-  { id: uid(), label: "Создание сайта" },
-  { id: uid(), label: "Доработки сайта" },
-  { id: uid(), label: "Консультация / аудит" },
-  { id: uid(), label: "Настройки сайта" },
+  { id: uid(), label: "Создание сайта", defaultChecklist: [] },
+  { id: uid(), label: "Доработки сайта", defaultChecklist: [] },
+  { id: uid(), label: "Консультация / аудит", defaultChecklist: [] },
+  { id: uid(), label: "Настройки сайта", defaultChecklist: [] },
 ];
 
 const DEFAULT_SETTINGS: Settings = {
   currency: "RUB",
   theme: "dark",
+  goalAmount: 0,
+  goalPeriod: "month",
+  taxRate: 0,
+  commissionRate: 0,
 };
 
 const initialState: AppState = {
@@ -62,6 +73,31 @@ const initialState: AppState = {
   settings: DEFAULT_SETTINGS,
 };
 
+function normalizeOrder(o: Partial<Order>): Order {
+  return {
+    id: o.id ?? uid(),
+    title: o.title ?? "",
+    client: o.client ?? "",
+    description: o.description ?? "",
+    checklist: o.checklist ?? [],
+    pricingMode: o.pricingMode ?? "hourly",
+    hours: o.hours,
+    rate: o.rate,
+    fixedPrice: o.fixedPrice,
+    priority: o.priority ?? "normal",
+    typeId: o.typeId ?? "",
+    tagIds: o.tagIds ?? [],
+    status: o.status ?? "planned",
+    deadline: o.deadline,
+    paidAt: o.paidAt,
+    completedAt: o.completedAt,
+    createdAt: o.createdAt ?? new Date().toISOString(),
+    updatedAt: o.updatedAt ?? new Date().toISOString(),
+    actualSeconds: o.actualSeconds ?? 0,
+    timerStartedAt: o.timerStartedAt,
+  };
+}
+
 export const useAppStore = create<AppState & Actions>()(
   persist(
     (set, get) => ({
@@ -69,8 +105,15 @@ export const useAppStore = create<AppState & Actions>()(
 
       addOrder: (input) => {
         const now = new Date().toISOString();
+        const tpl = get().orderTypes.find((t) => t.id === input.typeId);
+        const seedChecklist =
+          input.checklist.length === 0 && tpl && tpl.defaultChecklist.length > 0
+            ? tpl.defaultChecklist.map((c) => ({ ...c, id: uid(), done: false }))
+            : input.checklist.map((c) => ({ ...c, id: c.id || uid() }));
         const order: Order = {
           ...input,
+          checklist: seedChecklist,
+          actualSeconds: 0,
           id: uid(),
           createdAt: now,
           updatedAt: now,
@@ -102,6 +145,8 @@ export const useAppStore = create<AppState & Actions>()(
           status: "planned",
           completedAt: undefined,
           paidAt: undefined,
+          actualSeconds: 0,
+          timerStartedAt: undefined,
           createdAt: now,
           updatedAt: now,
         };
@@ -141,6 +186,49 @@ export const useAppStore = create<AppState & Actions>()(
         }));
       },
 
+      startTimer: (orderId) => {
+        const now = new Date().toISOString();
+        set((s) => ({
+          orders: s.orders.map((o) =>
+            o.id === orderId && !o.timerStartedAt
+              ? { ...o, timerStartedAt: now, updatedAt: now }
+              : o
+          ),
+        }));
+      },
+
+      stopTimer: (orderId) => {
+        set((s) => ({
+          orders: s.orders.map((o) => {
+            if (o.id !== orderId || !o.timerStartedAt) return o;
+            const started = new Date(o.timerStartedAt).getTime();
+            const now = Date.now();
+            const elapsed = Math.max(0, Math.floor((now - started) / 1000));
+            return {
+              ...o,
+              actualSeconds: o.actualSeconds + elapsed,
+              timerStartedAt: undefined,
+              updatedAt: new Date().toISOString(),
+            };
+          }),
+        }));
+      },
+
+      resetTimer: (orderId) => {
+        set((s) => ({
+          orders: s.orders.map((o) =>
+            o.id === orderId
+              ? {
+                  ...o,
+                  actualSeconds: 0,
+                  timerStartedAt: undefined,
+                  updatedAt: new Date().toISOString(),
+                }
+              : o
+          ),
+        }));
+      },
+
       addTag: (name, color) => {
         const tag: Tag = { id: uid(), name: name.trim(), color };
         set((s) => ({ tags: [...s.tags, tag] }));
@@ -164,20 +252,28 @@ export const useAppStore = create<AppState & Actions>()(
       },
 
       addOrderType: (label) => {
-        const t: OrderType = { id: uid(), label: label.trim() };
+        const t: OrderType = { id: uid(), label: label.trim(), defaultChecklist: [] };
         set((s) => ({ orderTypes: [...s.orderTypes, t] }));
         return t;
       },
 
-      updateOrderType: (id, label) => {
+      updateOrderType: (id, patch) => {
         set((s) => ({
-          orderTypes: s.orderTypes.map((t) => (t.id === id ? { ...t, label } : t)),
+          orderTypes: s.orderTypes.map((t) => (t.id === id ? { ...t, ...patch } : t)),
         }));
       },
 
       removeOrderType: (id) => {
         set((s) => ({
           orderTypes: s.orderTypes.filter((t) => t.id !== id),
+        }));
+      },
+
+      setTypeChecklist: (typeId, items) => {
+        set((s) => ({
+          orderTypes: s.orderTypes.map((t) =>
+            t.id === typeId ? { ...t, defaultChecklist: items } : t
+          ),
         }));
       },
 
@@ -196,16 +292,34 @@ export const useAppStore = create<AppState & Actions>()(
 
       importState: (state) => {
         set({
-          orders: state.orders ?? [],
+          orders: (state.orders ?? []).map(normalizeOrder),
           tags: state.tags ?? DEFAULT_TAGS,
-          orderTypes: state.orderTypes ?? DEFAULT_TYPES,
+          orderTypes: (state.orderTypes ?? DEFAULT_TYPES).map((t) => ({
+            ...t,
+            defaultChecklist: t.defaultChecklist ?? [],
+          })),
           settings: { ...DEFAULT_SETTINGS, ...(state.settings ?? {}) },
         });
       },
     }),
     {
       name: "freelance-calc:v1",
-      version: 1,
+      version: 2,
+      migrate: (persisted, version) => {
+        const p = persisted as Partial<AppState>;
+        if (version < 2 && p) {
+          return {
+            orders: (p.orders ?? []).map(normalizeOrder),
+            tags: p.tags ?? DEFAULT_TAGS,
+            orderTypes: (p.orderTypes ?? DEFAULT_TYPES).map((t) => ({
+              ...t,
+              defaultChecklist: t.defaultChecklist ?? [],
+            })),
+            settings: { ...DEFAULT_SETTINGS, ...(p.settings ?? {}) },
+          };
+        }
+        return persisted as AppState;
+      },
       partialize: (state) => ({
         orders: state.orders,
         tags: state.tags,

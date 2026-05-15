@@ -8,6 +8,8 @@ export type CurrencyCode = "RUB" | "USD" | "EUR" | "BYN" | "KZT" | "UAH";
 
 export type ThemeMode = "dark" | "light" | "system";
 
+export type GoalPeriod = "month" | "quarter" | "year";
+
 export interface ChecklistItem {
   id: string;
   text: string;
@@ -23,6 +25,7 @@ export interface Tag {
 export interface OrderType {
   id: string;
   label: string;
+  defaultChecklist: ChecklistItem[];
 }
 
 export interface Order {
@@ -44,11 +47,18 @@ export interface Order {
   completedAt?: string;
   createdAt: string;
   updatedAt: string;
+  // Pomodoro / time tracking
+  actualSeconds: number;
+  timerStartedAt?: string;
 }
 
 export interface Settings {
   currency: CurrencyCode;
   theme: ThemeMode;
+  goalAmount: number;
+  goalPeriod: GoalPeriod;
+  taxRate: number;
+  commissionRate: number;
 }
 
 export interface AppState {
@@ -80,4 +90,10 @@ export const CURRENCY_LABELS: Record<CurrencyCode, { symbol: string; name: strin
   BYN: { symbol: "Br", name: "Белорусский рубль" },
   KZT: { symbol: "₸", name: "Казахстанский тенге" },
   UAH: { symbol: "₴", name: "Украинская гривна" },
+};
+
+export const GOAL_PERIOD_LABELS: Record<GoalPeriod, string> = {
+  month: "месяц",
+  quarter: "квартал",
+  year: "год",
 };

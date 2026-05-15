@@ -11,7 +11,6 @@ import {
 } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Progress } from "@/components/ui/progress";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -32,6 +31,8 @@ import {
   type Priority,
   type Status,
 } from "@/types";
+import { InlineChecklist } from "./InlineChecklist";
+import { PomodoroTimer } from "./PomodoroTimer";
 
 const PRIORITY_STYLES: Record<Priority, string> = {
   urgent: "bg-[var(--destructive)] text-[var(--destructive-foreground)]",
@@ -51,9 +52,10 @@ const STATUS_STYLES: Record<Status, string> = {
 interface Props {
   order: Order;
   onEdit: (order: Order) => void;
+  compact?: boolean;
 }
 
-export function OrderCard({ order, onEdit }: Props) {
+export function OrderCard({ order, onEdit, compact }: Props) {
   const tags = useAppStore((s) => s.tags);
   const types = useAppStore((s) => s.orderTypes);
   const currency = useAppStore((s) => s.settings.currency);
@@ -64,10 +66,6 @@ export function OrderCard({ order, onEdit }: Props) {
   const cost = orderCost(order);
   const orderTags = tags.filter((t) => order.tagIds.includes(t.id));
   const orderType = types.find((t) => t.id === order.typeId);
-
-  const totalItems = order.checklist.length;
-  const doneItems = order.checklist.filter((c) => c.done).length;
-  const progress = totalItems ? (doneItems / totalItems) * 100 : 0;
 
   const deadlineInfo = (() => {
     if (!order.deadline) return null;
@@ -86,7 +84,10 @@ export function OrderCard({ order, onEdit }: Props) {
   })();
 
   return (
-    <Card className="flex flex-col gap-3 p-4">
+    <Card
+      className="flex cursor-pointer flex-col gap-3 p-4 transition-shadow hover:shadow-md"
+      onClick={() => onEdit(order)}
+    >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0 flex-1">
           <h3 className="truncate text-base font-semibold">{order.title || "Без названия"}</h3>
@@ -112,14 +113,14 @@ export function OrderCard({ order, onEdit }: Props) {
         <Badge className={cn("h-5", STATUS_STYLES[order.status])}>
           {STATUS_LABELS[order.status]}
         </Badge>
-        {orderType && (
+        {orderType && !compact && (
           <Badge variant="outline" className="h-5">
             {orderType.label}
           </Badge>
         )}
       </div>
 
-      {orderTags.length > 0 && (
+      {orderTags.length > 0 && !compact && (
         <div className="flex flex-wrap gap-1">
           {orderTags.map((t) => (
             <span
@@ -133,17 +134,7 @@ export function OrderCard({ order, onEdit }: Props) {
         </div>
       )}
 
-      {totalItems > 0 && (
-        <div className="flex flex-col gap-1">
-          <div className="flex justify-between text-[10px] text-[var(--muted-foreground)]">
-            <span>Чек-лист</span>
-            <span>
-              {doneItems} / {totalItems}
-            </span>
-          </div>
-          <Progress value={progress} />
-        </div>
-      )}
+      <InlineChecklist orderId={order.id} items={order.checklist} />
 
       <div className="flex items-center justify-between gap-2 text-xs text-[var(--muted-foreground)]">
         <div className="flex flex-wrap items-center gap-3">
@@ -162,39 +153,52 @@ export function OrderCard({ order, onEdit }: Props) {
           {order.pricingMode === "hourly" && order.hours ? (
             <span className="inline-flex items-center gap-1">
               <Clock className="size-3.5" />
-              {order.hours} ч
+              план {order.hours} ч
             </span>
           ) : null}
         </div>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon" className="size-7">
-              <MoreHorizontal className="size-4" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuItem onSelect={() => onEdit(order)}>
-              <Pencil className="mr-2 size-3.5" /> Редактировать
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => duplicateOrder(order.id)}>
-              <Copy className="mr-2 size-3.5" /> Дублировать
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuLabel>Статус</DropdownMenuLabel>
-            {(Object.keys(STATUS_LABELS) as Status[]).map((s) => (
-              <DropdownMenuItem key={s} onSelect={() => setOrderStatus(order.id, s)}>
-                {STATUS_LABELS[s]}
+        <div className="flex items-center gap-1">
+          <PomodoroTimer
+            orderId={order.id}
+            actualSeconds={order.actualSeconds}
+            timerStartedAt={order.timerStartedAt}
+            compact={compact}
+          />
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="size-7"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <MoreHorizontal className="size-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()}>
+              <DropdownMenuItem onSelect={() => onEdit(order)}>
+                <Pencil className="mr-2 size-3.5" /> Редактировать
               </DropdownMenuItem>
-            ))}
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              onSelect={() => removeOrder(order.id)}
-              className="text-[var(--destructive)]"
-            >
-              <Trash2 className="mr-2 size-3.5" /> Удалить
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+              <DropdownMenuItem onSelect={() => duplicateOrder(order.id)}>
+                <Copy className="mr-2 size-3.5" /> Дублировать
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuLabel>Статус</DropdownMenuLabel>
+              {(Object.keys(STATUS_LABELS) as Status[]).map((s) => (
+                <DropdownMenuItem key={s} onSelect={() => setOrderStatus(order.id, s)}>
+                  {STATUS_LABELS[s]}
+                </DropdownMenuItem>
+              ))}
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                onSelect={() => removeOrder(order.id)}
+                className="text-[var(--destructive)]"
+              >
+                <Trash2 className="mr-2 size-3.5" /> Удалить
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
       </div>
     </Card>
   );

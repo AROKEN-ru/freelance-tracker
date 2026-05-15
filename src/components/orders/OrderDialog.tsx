@@ -74,6 +74,8 @@ const EMPTY_ORDER: Omit<Order, "id" | "createdAt" | "updatedAt"> = {
   deadline: undefined,
   paidAt: undefined,
   completedAt: undefined,
+  actualSeconds: 0,
+  timerStartedAt: undefined,
 };
 
 export function OrderDialog({ open, onOpenChange, order }: Props) {
@@ -336,7 +338,34 @@ export function OrderDialog({ open, onOpenChange, order }: Props) {
             </div>
           </TabsContent>
 
-          <TabsContent value="checklist" className="mt-4">
+          <TabsContent value="checklist" className="mt-4 flex flex-col gap-3">
+            {(() => {
+              const tpl = types.find((t) => t.id === draft.typeId);
+              if (!tpl || tpl.defaultChecklist.length === 0) return null;
+              return (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="self-start"
+                  onClick={() =>
+                    update(
+                      "checklist",
+                      [
+                        ...draft.checklist,
+                        ...tpl.defaultChecklist.map((c) => ({
+                          ...c,
+                          id: uid(),
+                          done: false,
+                        })),
+                      ]
+                    )
+                  }
+                >
+                  Применить шаблон «{tpl.label}» ({tpl.defaultChecklist.length} п.)
+                </Button>
+              );
+            })()}
             <ChecklistEditor
               items={draft.checklist}
               onChange={(items) => update("checklist", items)}

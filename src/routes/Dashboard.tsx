@@ -1,10 +1,14 @@
 import { useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import {
   Wallet,
   TrendingUp,
   Clock,
   HandCoins,
   Calendar as CalendarIcon,
+  Hourglass,
+  Percent,
+  ChevronRight,
 } from "lucide-react";
 import { format, parseISO, differenceInCalendarDays } from "date-fns";
 import { ru } from "date-fns/locale";
@@ -13,13 +17,24 @@ import { Badge } from "@/components/ui/badge";
 import { StatCard } from "@/components/dashboard/StatCard";
 import { PeriodSwitcher } from "@/components/dashboard/PeriodSwitcher";
 import { RevenueChart } from "@/components/dashboard/RevenueChart";
+import { GoalCard } from "@/components/dashboard/GoalCard";
+import { HoursByTypeChart } from "@/components/dashboard/HoursByTypeChart";
+import { BestClientsCard } from "@/components/dashboard/BestClientsCard";
 import {
   FiltersBar,
   DEFAULT_DASHBOARD_FILTERS,
   type DashboardFilters,
 } from "@/components/dashboard/FiltersBar";
 import { useAppStore } from "@/store/useAppStore";
-import { applyDashboardFilters, calcMetrics, calcSeries } from "@/store/selectors";
+import {
+  applyDashboardFilters,
+  calcMetrics,
+  calcSeries,
+  hoursByType,
+  bestClients,
+  goalProjection,
+  netRate,
+} from "@/store/selectors";
 import { formatMoney } from "@/lib/money";
 import {
   rangeForPeriod,
@@ -34,7 +49,9 @@ import { STATUS_LABELS } from "@/types";
 
 export function DashboardPage() {
   const orders = useAppStore((s) => s.orders);
-  const currency = useAppStore((s) => s.settings.currency);
+  const settings = useAppStore((s) => s.settings);
+  const types = useAppStore((s) => s.orderTypes);
+  const currency = settings.currency;
 
   const [period, setPeriod] = useState<PeriodKey>("month");
   const [customRange, setCustomRange] = useState<Range>(() => ({
@@ -43,21 +60,30 @@ export function DashboardPage() {
   }));
   const [filters, setFilters] = useState<DashboardFilters>(DEFAULT_DASHBOARD_FILTERS);
 
-  const range = useMemo(
-    () => rangeForPeriod(period, customRange),
-    [period, customRange]
-  );
+  const range = useMemo(() => rangeForPeriod(period, customRange), [period, customRange]);
 
   const filteredOrders = useMemo(
     () => applyDashboardFilters(orders, filters),
     [orders, filters]
   );
 
-  const metrics = useMemo(() => calcMetrics(filteredOrders, range), [filteredOrders, range]);
+  const metrics = useMemo(
+    () => calcMetrics(filteredOrders, range, settings),
+    [filteredOrders, range, settings]
+  );
   const granularity = useMemo(() => pickGranularity(range), [range]);
   const series = useMemo(
     () => calcSeries(filteredOrders, range, granularity),
     [filteredOrders, range, granularity]
+  );
+  const hoursRows = useMemo(
+    () => hoursByType(filteredOrders, range, types),
+    [filteredOrders, range, types]
+  );
+  const clientStats = useMemo(() => bestClients(filteredOrders), [filteredOrders]);
+  const goal = useMemo(
+    () => goalProjection(filteredOrders, settings, metrics.effectiveHourlyRate),
+    [filteredOrders, settings, metrics.effectiveHourlyRate]
   );
 
   const clients = useMemo(() => {
@@ -75,12 +101,12 @@ export function DashboardPage() {
       .slice(0, 5);
   }, [orders]);
 
+  const netPct = (1 - netRate(settings)) * 100;
+
   return (
     <div className="flex flex-col gap-6 p-4 md:p-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <p className="text-sm text-[var(--muted-foreground)]">{formatRange(range)}</p>
-        </div>
+        <p className="text-sm text-[var(--muted-foreground)]">{formatRange(range)}</p>
         <PeriodSwitcher
           value={period}
           onChange={setPeriod}
@@ -91,13 +117,24 @@ export function DashboardPage() {
 
       <FiltersBar value={filters} onChange={setFilters} clients={clients} />
 
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6">
         <StatCard
           label="Получено"
           value={formatMoney(metrics.received, currency)}
           hint="Оплаченные заказы по дате оплаты"
           icon={<Wallet className="size-4" />}
           accent="success"
+        />
+        <StatCard
+          label="Чистыми"
+          value={formatMoney(metrics.netReceived, currency)}
+          hint={
+            netPct > 0
+              ? `За вычетом ${netPct.toFixed(0)}% (налог + комиссия)`
+              : "Без вычетов (см. Настройки)"
+          }
+          icon={<Percent className="size-4" />}
+          accent="primary"
         />
         <StatCard
           label="Заработано"
@@ -114,6 +151,13 @@ export function DashboardPage() {
           accent="warning"
         />
         <StatCard
+          label="В пайплайне"
+          value={formatMoney(metrics.planned, currency)}
+          hint="Запланировано + В работе"
+          icon={<Hourglass className="size-4" />}
+          accent="default"
+        />
+        <StatCard
           label="Часы / средняя ставка"
           value={`${metrics.hours.toFixed(1)} ч`}
           hint={
@@ -125,6 +169,13 @@ export function DashboardPage() {
         />
       </div>
 
+      <div className="grid gap-3 lg:grid-cols-3">
+        <div className="lg:col-span-2">
+          <GoalCard proj={goal} currency={currency} effectiveRate={metrics.effectiveHourlyRate} />
+        </div>
+        <BestClientsCard rows={clientStats} currency={currency} />
+      </div>
+
       <Card>
         <CardHeader>
           <CardTitle className="text-base">Динамика дохода</CardTitle>
@@ -133,6 +184,8 @@ export function DashboardPage() {
           <RevenueChart data={series} currency={currency} />
         </CardContent>
       </Card>
+
+      <HoursByTypeChart rows={hoursRows} />
 
       <Card>
         <CardHeader className="flex-row items-center justify-between">
@@ -149,29 +202,35 @@ export function DashboardPage() {
               {upcoming.map(({ o, days }) => {
                 const overdue = days < 0;
                 return (
-                  <li key={o.id} className="flex items-center justify-between gap-3 py-2 text-sm">
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate font-medium">{o.title || "Без названия"}</div>
-                      <div className="truncate text-xs text-[var(--muted-foreground)]">
-                        {o.client || "—"} · {STATUS_LABELS[o.status]}
-                      </div>
-                    </div>
-                    <div
-                      className={cn(
-                        "flex items-center gap-1.5 text-xs",
-                        overdue ? "text-[var(--destructive)]" : "text-[var(--muted-foreground)]"
-                      )}
+                  <li key={o.id}>
+                    <Link
+                      to={`/orders?id=${o.id}`}
+                      className="-mx-2 flex items-center justify-between gap-3 rounded-md px-2 py-2 text-sm transition-colors hover:bg-[var(--accent)]"
                     >
-                      <CalendarIcon className="size-3.5" />
-                      {format(parseISO(o.deadline!), "d MMM", { locale: ru })}
-                      <span>
-                        {overdue
-                          ? `просрочка ${Math.abs(days)} дн.`
-                          : days === 0
-                          ? "сегодня"
-                          : `через ${days} дн.`}
-                      </span>
-                    </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate font-medium">{o.title || "Без названия"}</div>
+                        <div className="truncate text-xs text-[var(--muted-foreground)]">
+                          {o.client || "—"} · {STATUS_LABELS[o.status]}
+                        </div>
+                      </div>
+                      <div
+                        className={cn(
+                          "flex items-center gap-1.5 text-xs",
+                          overdue ? "text-[var(--destructive)]" : "text-[var(--muted-foreground)]"
+                        )}
+                      >
+                        <CalendarIcon className="size-3.5" />
+                        {format(parseISO(o.deadline!), "d MMM", { locale: ru })}
+                        <span>
+                          {overdue
+                            ? `просрочка ${Math.abs(days)} дн.`
+                            : days === 0
+                            ? "сегодня"
+                            : `через ${days} дн.`}
+                        </span>
+                        <ChevronRight className="size-3.5 opacity-60" />
+                      </div>
+                    </Link>
                   </li>
                 );
               })}
